@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PitchTell — {{ pitcher }}</title>
+<style>
+body { font-family: -apple-system, system-ui, sans-serif; max-width: 900px; margin: 2em auto; padding: 0 1em; color: #222; }
+h1, h2, h3 { font-weight: 600; }
+h1 { border-bottom: 2px solid #444; padding-bottom: .3em; }
+h2 { margin-top: 2em; border-bottom: 1px solid #ccc; padding-bottom: .2em; }
+.summary { background: #f4f7fb; padding: 1em 1.25em; border-left: 4px solid #2563eb; margin: 1em 0; }
+.finding { border: 1px solid #ddd; border-radius: 6px; padding: 1em; margin: 1em 0; background: #fafafa; }
+.finding h3 { margin-top: 0; }
+.meta { color: #555; font-size: 0.9em; }
+.kv { margin: 0; }
+.kv dt { font-weight: 600; display: inline-block; width: 12em; }
+.kv dd { display: inline; margin: 0; }
+.kv dd:after { content: "\A"; white-space: pre; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9em; margin: 1em 0; }
+th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+th { background: #f0f0f0; }
+.flag-high { color: #b91c1c; font-weight: 600; }
+.flag-medium { color: #c2410c; }
+.flag-low { color: #555; }
+img { max-width: 100%; height: auto; border: 1px solid #eee; }
+.warning { background: #fef3c7; border-left: 4px solid #d97706; padding: 0.75em 1em; margin: 1em 0; }
+.note { font-size: 0.85em; color: #666; }
+code { background: #f0f0f0; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<h1>PitchTell Analysis Report</h1>
+
+<dl class="kv">
+  <dt>Pitcher:</dt><dd>{{ pitcher }}</dd>
+  <dt>Analysis date:</dt><dd>{{ analysis_date }}</dd>
+  <dt>Total pitches analyzed:</dt><dd>{{ total_pitches }}</dd>
+  <dt>Pitch types:</dt><dd>{% for pt, n in pitch_type_counts.items() %}{{ pt }}={{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+  <dt>Eligible types (≥{{ min_pitches_per_type }} pitches):</dt><dd>{{ eligible_types | join(', ') if eligible_types else '(none)' }}</dd>
+  <dt>Data quality:</dt><dd>{{ "%.0f"|format(high_confidence_pct) }}% high-confidence pitches</dd>
+  <dt>Handedness:</dt><dd>{{ handedness }}</dd>
+  <dt>FPS:</dt><dd>{{ "%.1f"|format(fps) }}</dd>
+</dl>
+
+{% if camera_zoom_warning %}
+<div class="warning">
+<b>Camera zoom variance is high</b> (shoulder-width CV = {{ "%.2f"|format(shoulder_width_cv) }}, threshold = {{ shoulder_width_threshold }}).
+Body-scale normalization may be unreliable across pitches. Consider re-recording with a fixed camera framing for cleaner findings.
+</div>
+{% endif %}
+
+<h2>Executive summary</h2>
+<div class="summary">
+{{ executive_summary }}
+</div>
+
+{% if findings %}
+<h2>Findings (ranked by TipScore)</h2>
+<p class="note">All findings cleared BH-FDR with q&lt;{{ significance_level }}. Bonferroni-corrected p is reported alongside for transparency. Higher TipScore = stronger combination of effect size, consistency, and lead-time advantage.</p>
+{% for f in findings %}
+<div class="finding">
+  <h3>Finding #{{ f.rank }} — TipScore {{ "%.3f"|format(f.tip_score) }}</h3>
+  <p><b>Tell:</b> {{ f.plain_english }}</p>
+  <dl class="kv">
+    <dt>Feature:</dt><dd><code>{{ f.feature }}</code> at <code>{{ f.keyframe }}</code></dd>
+    <dt>Pitch type flagged:</dt><dd><b>{{ f.pitch_type_flagged }}</b> vs {{ f.vs_pitch_types | join(', ') }}</dd>
+    <dt>Effect size (Cohen's d):</dt><dd>{{ "%+.3f"|format(f.effect_size) }} ({{ effect_size_label(f.effect_size_abs) }})</dd>
+    <dt>Consistency:</dt><dd>{{ "%.0f"|format(f.consistency * 100) }}% of {{ f.pitch_type_flagged }} pitches</dd>
+    <dt>Lead time:</dt><dd>{{ f.lead_time_frames }} frames (~{{ "%.0f"|format(f.lead_time_ms) }}ms before release)</dd>
+    <dt>Batter detectability:</dt><dd><span class="flag-{{ 'high' if f.batter_detectable else 'low' }}">{{ 'HIGH — exceeds typical batter reaction window' if f.batter_detectable else 'LOW — within batter reaction window' }}</span></dd>
+    <dt>Statistical significance:</dt><dd>q = {{ "%.4f"|format(f.q_value) }} (BH-FDR), raw p = {{ "%.4f"|format(f.p_value) }}, Bonferroni p = {{ "%.4f"|format(f.p_value_bonferroni) }}</dd>
+    <dt>Sample size:</dt><dd>{{ f.sample_size }} {{ f.pitch_type_flagged }} pitches vs {{ f.total_pitches - f.sample_size }} others</dd>
+  </dl>
+  {% if f.plots %}
+  {% for plot in f.plots %}
+  <img src="{{ plot }}" alt="finding {{ f.rank }} plot">
+  {% endfor %}
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+<h2>Findings</h2>
+<div class="summary">
+<b>No findings cleared the BH-FDR significance threshold of q&lt;{{ significance_level }}.</b>
+This means the pipeline could not statistically confirm any tells in this dataset.
+See the "suggestive patterns" section below for the closest near-misses, which may
+still be of interest to a domain expert even though they don't meet strict significance.
+</div>
+{% endif %}
+
+{% if suggestive %}
+<h2>Suggestive patterns (q ≥ {{ significance_level }})</h2>
+<p class="note">These are the closest non-significant findings. They did not clear BH-FDR but may still be worth visual inspection. <b>Do not treat these as confirmed tells.</b></p>
+<table>
+<tr><th>Feature</th><th>Keyframe</th><th>Flagged</th><th>d</th><th>p (raw)</th><th>q (BH)</th></tr>
+{% for r in suggestive %}
+<tr><td><code>{{ r.feature }}</code></td><td>{{ r.keyframe }}</td><td>{{ r.pitch_type_flagged }}</td><td>{{ "%+.3f"|format(r.effect_size) }}</td><td>{{ "%.4f"|format(r.p_value) }}</td><td>{{ "%.4f"|format(r.q_value) }}</td></tr>
+{% endfor %}
+</table>
+{% if near_miss_plot %}<img src="{{ near_miss_plot }}" alt="near-miss bar chart">{% endif %}
+{% endif %}
+
+<h2>Non-significant features (transparency)</h2>
+<p class="note">Full table of every comparison run, regardless of significance. {{ non_significant | length }} comparisons total.</p>
+<details><summary>Show all</summary>
+<table>
+<tr><th>Feature</th><th>Keyframe</th><th>Flagged</th><th>d</th><th>p (raw)</th><th>p (Bonferroni)</th><th>q (BH)</th></tr>
+{% for r in non_significant %}
+<tr><td><code>{{ r.feature }}</code></td><td>{{ r.keyframe }}</td><td>{{ r.pitch_type_flagged }}</td><td>{{ "%+.3f"|format(r.effect_size) }}</td><td>{{ "%.4f"|format(r.p_value) }}</td><td>{{ "%.4f"|format(r.p_value_bonferroni) }}</td><td>{{ "%.4f"|format(r.q_value) }}</td></tr>
+{% endfor %}
+</table>
+</details>
+
+<h2>Data quality</h2>
+<table>
+<tr><th>Metric</th><th>Value</th></tr>
+<tr><td>Pitches analyzed</td><td>{{ total_pitches }}</td></tr>
+<tr><td>Mean per-pitch landmark visibility</td><td>{{ "%.2f"|format(mean_visibility) }}</td></tr>
+<tr><td>Pitches with low_confidence flag</td><td>{{ low_confidence_count }} / {{ total_pitches }}</td></tr>
+<tr><td>Shoulder-width CV (camera zoom stability)</td><td>{{ "%.3f"|format(shoulder_width_cv) }} (threshold: {{ shoulder_width_threshold }})</td></tr>
+<tr><td>Most common low-confidence cause</td><td>{{ most_common_flag_reason or '(none)' }}</td></tr>
+</table>
+{% if correlation_plot %}
+<h3>Feature correlation matrix</h3>
+<p class="note">Use this to interpret which findings are redundant (highly correlated features measure the same underlying mechanic).</p>
+<img src="{{ correlation_plot }}" alt="correlation heatmap">
+{% endif %}
+
+<h2>Methodology</h2>
+<p><b>Pose extraction:</b> MediaPipe PoseLandmarker (Tasks API, model_complexity={{ model_complexity }}) on every frame of each pitch clip. 15 landmarks tracked (shoulders, elbows, wrists, hips, knees, ankles, nose, fingertips).</p>
+<p><b>Keyframe detection:</b> Automatic detection of KF_SET, KF_PEAK_LIFT, KF_HAND_SEP, KF_FOOT_PLANT, KF_RELEASE per delivery (heuristic rules on landmark motion and position).</p>
+<p><b>Feature extraction:</b> Every feature computed on a ±3-frame median-window centered on each keyframe (robust to keyframe localization error). All distances normalized by shoulder width measured at KF_SET. Glove vs throwing arm labels resolved via auto-detected handedness.</p>
+<p><b>Tip detection:</b> Mann-Whitney U test (non-parametric, robust to non-normal feature distributions) for each feature-keyframe-pitch-type comparison. Cohen's d for effect size. Multiple-testing correction via Benjamini-Hochberg FDR (q-value); Bonferroni reported alongside for transparency.</p>
+<p><b>TipScore:</b> <code>effect_size × consistency × sigmoid(lead_time / 30)</code>. Rewards strong, consistent, early-in-delivery tells.</p>
+<p><b>Deliberately NOT used:</b> Neural-network classifier (would produce un-explainable findings); 3D pose reconstruction (2D keypoints are sufficient for v1).</p>
+
+<p class="note">Report generated by PitchTell.</p>
+
+</body>
+</html>

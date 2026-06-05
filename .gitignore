@@ -1,0 +1,61 @@
+# ----- Python -----
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ----- Virtual environments -----
+.venv/
+venv/
+env/
+
+# ----- IDE / editor -----
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ----- OS -----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----- Secrets / local config -----
+.env
+.env.*
+!.env.example
+
+# ----- Claude Code local config -----
+.claude/
+
+# ----- Large runtime / generated artifacts -----
+# Pose cache: regenerated from source video on first run.
+cache/
+
+# Pipeline outputs: report.html / report.md / findings.json / annotated MP4s.
+# Recruiters should run the tool themselves, not browse a frozen run.
+reports/
+
+# MediaPipe model files (~30 MB each). Downloaded on demand per README.
+models/
+*.task
+
+# Sample / labeled video datasets — re-creatable via scripts/fetch_savant_game.py
+# and too large to ship in a portfolio repo.
+samples/
+
+# ----- Scratch / debugging artifacts -----
+# Raw API responses captured while reverse-engineering the Savant pipeline.
+savant_*.json
+sporty_test.html
+pose_check*.png
+scratch/
+tmp/
+*.log
