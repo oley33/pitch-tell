@@ -34,6 +34,8 @@ desktop.ini
 
 # ----- Claude Code local config -----
 .claude/
+claude.md
+spec.md
 
 # ----- Large runtime / generated artifacts -----
 # Pose cache: regenerated from source video on first run.
